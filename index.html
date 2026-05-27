@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Comparador de Modelos TensorFlow.js</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: #111417;
+      color: #f2f2f2;
+    }
+
+    .container {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+
+    .card {
+      width: min(760px, 100%);
+      background: #171b20;
+      border-radius: 16px;
+      padding: 32px;
+      text-align: center;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 32px;
+      color: #f2f2f2;
+    }
+
+    .subtitle {
+      margin: 0 0 20px;
+      color: #d6d6d6;
+      font-size: 17px;
+    }
+
+    .status {
+      margin: 0 auto 20px;
+      padding: 11px 16px;
+      border-radius: 10px;
+      background: #31363f;
+      color: #f1f1f1;
+    }
+
+    .status.ok {
+      background: #123d23;
+    }
+
+    .status.error {
+      background: #650b0b;
+    }
+
+    #drawingCanvas {
+      display: block;
+      width: 280px;
+      height: 280px;
+      margin: 0 auto;
+      background: white;
+      border: 2px solid #d8d0c4;
+      border-radius: 4px;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    .actions {
+      margin-top: 22px;
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 12px 22px;
+      font-weight: bold;
+      font-size: 16px;
+      color: white;
+      cursor: pointer;
+    }
+
+    #clearButton {
+      background: #0d6efd;
+    }
+
+    #predictButton {
+      background: #198754;
+    }
+
+    button:hover:not(:disabled) {
+      filter: brightness(1.12);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .models-container {
+      margin-top: 26px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 22px;
+      flex-wrap: wrap;
+    }
+
+    .model-card {
+      width: 220px;
+      background: #ffffff;
+      border: 1px solid #dcdcdc;
+      color: #222;
+      text-align: center;
+    }
+
+    .model-card h2 {
+      margin: 0;
+      padding: 12px 8px;
+      font-size: 20px;
+      color: #222;
+      border-bottom: 1px solid #dcdcdc;
+    }
+
+    .preview-box {
+      width: 140px;
+      height: 140px;
+      margin: 18px auto 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .processed-canvas {
+      display: block;
+      width: 140px;
+      height: 140px;
+      background: #000000;
+      image-rendering: pixelated;
+    }
+
+    .prediction {
+      margin: 12px 8px 16px;
+      font-size: 18px;
+      font-weight: bold;
+      color: #222;
+      min-height: 44px;
+    }
+
+    .note {
+      margin-top: 22px;
+      color: #c8c8c8;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    code {
+      background: #272c33;
+      color: #f2f2f2;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="container">
+    <section class="card">
+      <h1>Comparador de modelos</h1>
+
+      <p class="subtitle">
+        Dibujá un número en el cuadro y presioná <strong>Predecir</strong>.
+      </p>
+
+      <div id="status" class="status">
+        Cargando modelos...
+      </div>
+
+      <canvas id="drawingCanvas" width="280" height="280"></canvas>
+
+      <div class="actions">
+        <button id="clearButton" type="button">Limpiar</button>
+        <button id="predictButton" type="button" disabled>Predecir</button>
+      </div>
+
+      <section class="models-container">
+        <article class="model-card">
+          <h2>Modo 1 (Denso)</h2>
+
+          <div class="preview-box">
+            <canvas
+              id="processedCanvasDenso"
+              class="processed-canvas"
+              width="140"
+              height="140"
+            ></canvas>
+          </div>
+
+          <p id="predictionDenso" class="prediction">
+            Predicción: ?
+          </p>
+        </article>
+
+        <article class="model-card">
+          <h2>Modo 2 (CNN)</h2>
+
+          <div class="preview-box">
+            <canvas
+              id="processedCanvasCNN"
+              class="processed-canvas"
+              width="140"
+              height="140"
+            ></canvas>
+          </div>
+
+          <p id="predictionCNN" class="prediction">
+            Predicción: ?
+          </p>
+        </article>
+      </section>
+
+      <p class="note">
+        Estructura esperada:
+        <code>modelo_denso/model.json</code> y
+        <code>modelo_cnn/model.json</code>.
+      </p>
+    </section>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("drawingCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const clearButton = document.getElementById("clearButton");
+    const predictButton = document.getElementById("predictButton");
+    const statusDiv = document.getElementById("status");
+
+    const processedCanvasDenso = document.getElementById("processedCanvasDenso");
+    const processedCtxDenso = processedCanvasDenso.getContext("2d");
+
+    const processedCanvasCNN = document.getElementById("processedCanvasCNN");
+    const processedCtxCNN = processedCanvasCNN.getContext("2d");
+
+    const predictionDenso = document.getElementById("predictionDenso");
+    const predictionCNN = document.getElementById("predictionCNN");
+
+    let modeloDenso = null;
+    let modeloCNN = null;
+    let isDrawing = false;
+
+async function loadModelCompat(modelJsonPath) {
+  return await tf.loadLayersModel(modelJsonPath);
+}
+
+    async function loadModels() {
+      let loadedCount = 0;
+      let totalModels = 2;
+
+      try {
+        modeloDenso = await loadModelCompat("./modelo_denso/model.json");
+        loadedCount++;
+        console.log("Modelo denso cargado correctamente:", modeloDenso);
+      } catch (error) {
+        console.error("Error cargando modelo denso:", error);
+        predictionDenso.innerText = "Error al cargar";
+      }
+
+      try {
+        modeloCNN = await loadModelCompat("./modelo_cnn/model.json");
+        loadedCount++;
+        console.log("Modelo CNN cargado correctamente:", modeloCNN);
+      } catch (error) {
+        console.error("Error cargando modelo CNN:", error);
+        predictionCNN.innerText = "Error al cargar";
+      }
+
+      if (loadedCount === totalModels) {
+        statusDiv.innerText = "Modelos cargados correctamente.";
+        statusDiv.className = "status ok";
+        predictButton.disabled = false;
+      } else if (loadedCount > 0) {
+        statusDiv.innerText = `Se cargaron ${loadedCount} de ${totalModels} modelos. Revisá la consola.`;
+        statusDiv.className = "status error";
+        predictButton.disabled = false;
+      } else {
+        statusDiv.innerText = "No se pudo cargar ningún modelo. Revisá las carpetas.";
+        statusDiv.className = "status error";
+        predictButton.disabled = true;
+      }
+    }
+
+    function initCanvas() {
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.lineWidth = 18;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "black";
+    }
+
+    function initProcessedCanvas(processedCtx, processedCanvas) {
+      processedCtx.fillStyle = "black";
+      processedCtx.fillRect(0, 0, processedCanvas.width, processedCanvas.height);
+    }
+
+    function getPointerPosition(event) {
+      const rect = canvas.getBoundingClientRect();
+
+      const clientX = event.touches
+        ? event.touches[0].clientX
+        : event.clientX;
+
+      const clientY = event.touches
+        ? event.touches[0].clientY
+        : event.clientY;
+
+      return {
+        x: ((clientX - rect.left) / rect.width) * canvas.width,
+        y: ((clientY - rect.top) / rect.height) * canvas.height,
+      };
+    }
+
+    function startDrawing(event) {
+      event.preventDefault();
+      isDrawing = true;
+
+      const position = getPointerPosition(event);
+
+      ctx.beginPath();
+      ctx.moveTo(position.x, position.y);
+    }
+
+    function draw(event) {
+      if (!isDrawing) return;
+
+      event.preventDefault();
+
+      const position = getPointerPosition(event);
+
+      ctx.lineTo(position.x, position.y);
+      ctx.stroke();
+    }
+
+    function stopDrawing() {
+      isDrawing = false;
+    }
+
+    canvas.addEventListener("mousedown", startDrawing);
+    canvas.addEventListener("mousemove", draw);
+    canvas.addEventListener("mouseup", stopDrawing);
+    canvas.addEventListener("mouseout", stopDrawing);
+
+    canvas.addEventListener("touchstart", startDrawing);
+    canvas.addEventListener("touchmove", draw);
+    canvas.addEventListener("touchend", stopDrawing);
+
+    clearButton.addEventListener("click", () => {
+      initCanvas();
+
+      initProcessedCanvas(processedCtxDenso, processedCanvasDenso);
+      initProcessedCanvas(processedCtxCNN, processedCanvasCNN);
+
+      predictionDenso.innerText = "Predicción: ?";
+      predictionCNN.innerText = "Predicción: ?";
+    });
+
+    function getBoundingBox(imageData) {
+      const data = imageData.data;
+      const width = imageData.width;
+      const height = imageData.height;
+
+      let minX = width;
+      let minY = height;
+      let maxX = 0;
+      let maxY = 0;
+      let foundPixel = false;
+
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const index = (y * width + x) * 4;
+
+          const r = data[index];
+          const g = data[index + 1];
+          const b = data[index + 2];
+
+          const isDrawnPixel = r < 245 || g < 245 || b < 245;
+
+          if (isDrawnPixel) {
+            foundPixel = true;
+
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (!foundPixel) return null;
+
+      return {
+        minX,
+        minY,
+        maxX,
+        maxY,
+        width: maxX - minX + 1,
+        height: maxY - minY + 1,
+      };
+    }
+
+    function createProcessedImage() {
+      const originalImageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const box = getBoundingBox(originalImageData);
+
+      const smallCanvas = document.createElement("canvas");
+      smallCanvas.width = 28;
+      smallCanvas.height = 28;
+
+      const smallCtx = smallCanvas.getContext("2d");
+
+      smallCtx.fillStyle = "black";
+      smallCtx.fillRect(0, 0, 28, 28);
+
+      if (!box) {
+        return smallCtx.getImageData(0, 0, 28, 28);
+      }
+
+      const padding = 20;
+
+      const sourceX = Math.max(box.minX - padding, 0);
+      const sourceY = Math.max(box.minY - padding, 0);
+      const sourceWidth = Math.min(box.width + padding * 2, canvas.width - sourceX);
+      const sourceHeight = Math.min(box.height + padding * 2, canvas.height - sourceY);
+
+      const cropCanvas = document.createElement("canvas");
+      cropCanvas.width = sourceWidth;
+      cropCanvas.height = sourceHeight;
+
+      const cropCtx = cropCanvas.getContext("2d");
+
+      cropCtx.drawImage(
+        canvas,
+        sourceX,
+        sourceY,
+        sourceWidth,
+        sourceHeight,
+        0,
+        0,
+        sourceWidth,
+        sourceHeight
+      );
+
+      const cropImageData = cropCtx.getImageData(0, 0, sourceWidth, sourceHeight);
+      const cropData = cropImageData.data;
+
+      for (let i = 0; i < cropData.length; i += 4) {
+        const r = cropData[i];
+        const g = cropData[i + 1];
+        const b = cropData[i + 2];
+
+        const gray = (r + g + b) / 3;
+        const inverted = 255 - gray;
+
+        cropData[i] = inverted;
+        cropData[i + 1] = inverted;
+        cropData[i + 2] = inverted;
+        cropData[i + 3] = 255;
+      }
+
+      cropCtx.putImageData(cropImageData, 0, 0);
+
+      const maxTargetSize = 20;
+
+      let targetWidth;
+      let targetHeight;
+
+      if (sourceWidth > sourceHeight) {
+        targetWidth = maxTargetSize;
+        targetHeight = Math.round((sourceHeight / sourceWidth) * maxTargetSize);
+      } else {
+        targetHeight = maxTargetSize;
+        targetWidth = Math.round((sourceWidth / sourceHeight) * maxTargetSize);
+      }
+
+      const targetX = Math.floor((28 - targetWidth) / 2);
+      const targetY = Math.floor((28 - targetHeight) / 2);
+
+      smallCtx.imageSmoothingEnabled = true;
+
+      smallCtx.drawImage(
+        cropCanvas,
+        0,
+        0,
+        sourceWidth,
+        sourceHeight,
+        targetX,
+        targetY,
+        targetWidth,
+        targetHeight
+      );
+
+      return smallCtx.getImageData(0, 0, 28, 28);
+    }
+
+    function showProcessedImage(imageData, processedCtx, processedCanvas) {
+      const smallCanvas = document.createElement("canvas");
+      smallCanvas.width = 28;
+      smallCanvas.height = 28;
+
+      const smallCtx = smallCanvas.getContext("2d");
+      smallCtx.putImageData(imageData, 0, 0);
+
+      processedCtx.clearRect(0, 0, processedCanvas.width, processedCanvas.height);
+      processedCtx.imageSmoothingEnabled = false;
+
+      processedCtx.drawImage(
+        smallCanvas,
+        0,
+        0,
+        processedCanvas.width,
+        processedCanvas.height
+      );
+    }
+
+    async function predictWithModel(model, inputTensor) {
+      const prediction = model.predict(inputTensor);
+      const probabilities = await prediction.data();
+
+      const digit = prediction.argMax(-1).dataSync()[0];
+      const confidence = probabilities[digit] * 100;
+
+      prediction.dispose();
+
+      return {
+        digit,
+        confidence,
+      };
+    }
+
+    predictButton.addEventListener("click", async () => {
+      const processedImageData = createProcessedImage();
+
+      showProcessedImage(processedImageData, processedCtxDenso, processedCanvasDenso);
+      showProcessedImage(processedImageData, processedCtxCNN, processedCanvasCNN);
+
+      const inputTensor = tf.tidy(() => {
+        return tf.browser
+          .fromPixels(processedImageData, 1)
+          .toFloat()
+          .div(255.0)
+          .expandDims(0);
+      });
+
+      if (modeloDenso) {
+        const resultDenso = await predictWithModel(modeloDenso, inputTensor);
+
+        predictionDenso.innerText =
+          `Predicción: ${resultDenso.digit}\n(${resultDenso.confidence.toFixed(2)}%)`;
+      }
+
+      if (modeloCNN) {
+        const resultCNN = await predictWithModel(modeloCNN, inputTensor);
+
+        predictionCNN.innerText =
+          `Predicción: ${resultCNN.digit}\n(${resultCNN.confidence.toFixed(2)}%)`;
+      }
+
+      inputTensor.dispose();
+    });
+
+    initCanvas();
+
+    initProcessedCanvas(processedCtxDenso, processedCanvasDenso);
+    initProcessedCanvas(processedCtxCNN, processedCanvasCNN);
+
+    loadModels();
+  </script>
+</body>
+</html>
